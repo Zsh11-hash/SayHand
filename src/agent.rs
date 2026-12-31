@@ -4457,7 +4457,8 @@ impl Agent {
         let front = self.foreground();
         // what nobody has asked for yet can be asked again once somebody does
         self.drop_flights(|f| f.why == AHEAD && f.ahead.is_some() && f.basis.foreground != front);
-        if self.acting.is_none() && self.flights.values().any(|f| !f.quick && !f.got && f.basis.foreground != front) {
+        if self.acting.is_none() && let Some(f) = self.flights.values().rfind(|f| !f.quick && !f.got && f.basis.foreground != front) {
+            let before = f.basis.frame.clone();
             self.log.ev("picture_outdated", json!({}));
             let looks = self.flights.values().find(|f| f.looks()).map(|f| f.why);
             self.drop_for(overtaken::WINDOW, |_| true);
@@ -4468,7 +4469,10 @@ impl Agent {
             let (store, tx, task) = (self.store.clone(), self.tx.clone(), self.task.id);
             let q = Duration::from_millis(self.cfg.screen.quiet_ms);
             std::thread::spawn(move || {
-                store.settle(Instant::now() - q, Settle { first: q, quiet: q, max: q * 6 }, || false);
+                // The foreground can change before capture catches up. Count past quiet only if the picture has changed.
+                let now = Instant::now();
+                let changed = store.latest().is_some_and(|f| !Arc::ptr_eq(&before, &f) && store.differs(&before, &f, now));
+                store.settle(if changed { now - q } else { now }, Settle { first: q, quiet: q, max: q * 6 }, || false);
                 let _ = tx.send(Ev::ScreenWaited(task));
             });
         }

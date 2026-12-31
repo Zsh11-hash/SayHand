@@ -303,6 +303,28 @@ async fn the_log_tells_what_became_of_a_press_that_was_held_back() {
 }
 
 #[tokio::test]
+async fn a_window_switch_waits_for_the_new_picture_but_not_forever() {
+    for (name, changes) in [("window-late", true), ("window-same", false)] {
+        let mut r = alone(name);
+        r.hear("看一下", 0.9, 0.9);
+        let id = r.flight();
+        // The foreground has changed, but the capture thread still shows the old window.
+        r.a.flights.get_mut(&id).unwrap().basis.foreground = 1;
+        r.a.on_tick();
+        let store = r.a.store.clone();
+        let capture = std::thread::spawn(move || {
+            if changes {
+                std::thread::sleep(Duration::from_millis(40));
+                store.push(flat(1920, 1080, 90));
+            }
+        });
+        r.next_look();
+        capture.join().unwrap();
+        assert_eq!(r.a.flights[&r.flight()].basis.frame.bgra[0], if changes { 90 } else { 200 });
+    }
+}
+
+#[tokio::test]
 async fn the_log_tells_when_it_was_looked_at_too_early() {
     for (name, then, says) in [("log-early", Action::Wait { on: WaitFor::Screen }, true), ("log-right", Action::Done, false)] {
         let mut r = alone(name);
